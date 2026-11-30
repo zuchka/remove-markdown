@@ -13,9 +13,12 @@ these are completion checks rather than machine-specific speed benchmarks.
 
 `npm run test:differential` compares both packed entry points with the pinned
 published 0.6.4 implementation. It covers the existing corpus plus every pair of
-20 complete block fragments with LF, CRLF, and CR endings, across 30 option sets.
+20 complete block fragments with LF, CRLF, and CR endings, across 32 option sets.
 It checks returned text and observable option normalization, accounting explicitly
-for the already released `stripMdxImports: false` default added after 0.6.4. This
+for the already released `stripMdxImports: false` default added after 0.6.4.
+With a non-empty link separator, the expected input uses equivalent reference
+images for the two known inline images before running 0.6.4. The comparison still
+covers the full output and the caller's options for each combination. This
 corpus targets behavior that parsing changes are intended to leave unaffected.
 
 An intentional parsing change needs explicit input/expected-output regression

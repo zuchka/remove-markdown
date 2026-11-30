@@ -187,6 +187,108 @@ function protectAutolinks(text, beforeRules, urls) {
   return result + literal();
 }
 
+// Remember nested and unmatched delimiters so an incomplete image does not
+// repeatedly scan the rest of its paragraph or hide a complete image inside it.
+function delimiterLookup(text, tokens, opening, closing) {
+  const known = new Map();
+  return function (start) {
+    if (known.has(start)) return known.get(start);
+    const stack = [start];
+    tokens.lastIndex = start + 1;
+    let match;
+    while ((match = tokens.exec(text))) {
+      const token = match[0];
+      if (token === opening) stack.push(match.index);
+      else if (token === closing) {
+        const at = stack.pop();
+        if (!stack.length) return match.index;
+        known.set(at, match.index);
+      } else if (token[0] === '\n' || token[0] === '\r') break;
+    }
+    for (const at of stack) known.set(at, -1);
+    return -1;
+  };
+}
+
+const simpleDestination = /\([^()\[\]\\'"<>\r\n]*\)/.source;
+const simpleImageLabel = /\[([^\[\]\\\r\n]*)\]/.source;
+const simpleImage = new RegExp('!' + simpleImageLabel + simpleDestination, 'g');
+// Escaped image openers and nontrivial labels or destinations need context.
+const complexImageContext = new RegExp([
+  /\\!/.source,
+  '!(?=\\[)(?!' + simpleImageLabel + simpleDestination + ')',
+  /\](?=\()/.source + '(?!' + simpleDestination + ')',
+].join('|'));
+const blankLine = /(?:\n|\r(?!\n))[ \t]*[\r\n]/;
+const imageTokens = new RegExp([
+  /\\[\\!\[\]()]/.source, simpleImage.source,
+  /\]/.source + simpleDestination, /!\[|\[|\]\(|\]/.source, blankLine.source,
+].join('|'), 'g');
+
+const escapedChar = /\\[^\r\n]/;
+const labelDelimiters = new RegExp([escapedChar, /[\[\]]/, blankLine].map(p => p.source).join('|'), 'g');
+const destinationDelimiters = new RegExp([
+  escapedChar,
+  /<(?:\\.|[^<>\\\r\n])*>/,
+  /[ \t](?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/,
+  /[()]/, blankLine,
+].map(p => p.source).join('|'), 'g');
+
+// Reduce inline images to their visible labels before the separator sees links.
+// Leave surrounding links intact, including links that wrap an image badge.
+function resolveInlineImages(text, keepAlt) {
+  const complex = complexImageContext.exec(text);
+  const replacement = keepAlt ? '$1' : '';
+  if (!complex) return text.replace(simpleImage, replacement);
+  const labelEnd = delimiterLookup(text, labelDelimiters, '[', ']');
+  const urlEnd = delimiterLookup(text, destinationDelimiters, '(', ')');
+  // Complete paragraphs before the first unusual delimiter can still use the native replacement.
+  let copied = Math.max(0, text.lastIndexOf('\n\n', complex.index));
+  let result = copied ? text.slice(0, copied).replace(simpleImage, replacement) : '';
+  imageTokens.lastIndex = copied;
+  const visibleLabelEnds = [];
+  let openBrackets = 0;
+  let match;
+  while ((match = imageTokens.exec(text))) {
+    const token = match[0];
+    const at = match.index;
+    if (match[1] !== undefined) {
+      result += text.slice(copied, at) + (keepAlt ? match[1] : '');
+      copied = imageTokens.lastIndex;
+    } else if (token[0] === '\n' || token[0] === '\r') {
+      openBrackets = 0;
+    } else if (token[0] === ']') {
+      if (!openBrackets) continue;
+      openBrackets--;
+      if (token === ']') continue;
+      const end = token.endsWith(')') ? imageTokens.lastIndex - 1 : urlEnd(at + 1);
+      if (end < 0) continue;
+      if (visibleLabelEnds.length && visibleLabelEnds[visibleLabelEnds.length - 1] === at) {
+        visibleLabelEnds.pop();
+        result += text.slice(copied, at);
+        copied = end + 1;
+      }
+      imageTokens.lastIndex = end + 1;
+    } else if (token === '![' || token === '[') {
+      openBrackets++;
+      if (token === '[' && !visibleLabelEnds.length) continue;
+      const close = labelEnd(imageTokens.lastIndex - 1);
+      if (close < 0 || text[close + 1] !== '(') continue;
+      const end = urlEnd(close + 1);
+      if (end < 0) continue;
+      result += text.slice(copied, at);
+      if (keepAlt) {
+        copied = imageTokens.lastIndex;
+        visibleLabelEnds.push(close);
+      } else {
+        openBrackets--;
+        copied = imageTokens.lastIndex = end + 1;
+      }
+    }
+  }
+  return copied ? result + text.slice(copied) : text;
+}
+
 export default function removeMarkdown(md, options) {
   options = options || {};
   options.listUnicodeChar = options.hasOwnProperty('listUnicodeChar') ? options.listUnicodeChar : false;
@@ -268,6 +370,7 @@ export default function removeMarkdown(md, options) {
     }
 
     if (options.separateLinksAndTexts) {
+      if (output.includes('![')) output = resolveInlineImages(output, options.useImgAltText);
       const replacement = '$1' + options.separateLinksAndTexts + '$2';
       output = output.replace(/\[([^\]]+)\]\(([^)]+)\)/g, urls ? escapeMarker(replacement) : replacement);
     }

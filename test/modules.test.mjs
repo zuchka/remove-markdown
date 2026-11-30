@@ -41,6 +41,30 @@ test('the portable ESM implementation matches the CommonJS implementation', () =
   }
 });
 
+test('both entry points keep image descriptions separate from surrounding links', () => {
+  const labels = [
+    ['Lake', 'Lake'], ['', ''], ['**deep** lake', 'deep lake'],
+    ['a [b [c]]', 'a [b [c]]'], ['[map](page) and ![key](icon)', 'map and key'],
+  ];
+  const sources = ['pic', '', 'a(b(c)d).png', '<a)b.png>', 'pic "caption ) here"'];
+  for (const convert of [require('remove-markdown'), removeMdFromPortableEsm]) {
+    for (const [label, visibleText] of labels) {
+      for (const source of sources) {
+        const markdown = `[Read](docs) ![${label}](${source}) [Home](root)`;
+        for (const separator of [': ', ' → ']) {
+          for (const useImgAltText of [true, false]) {
+            for (const replaceLinksWithURL of [true, false]) {
+              const options = { separateLinksAndTexts: separator, useImgAltText, replaceLinksWithURL };
+              const expected = `Read${separator}docs ${useImgAltText ? visibleText : ''} Home${separator}root`;
+              assert.equal(convert(markdown, options), expected, JSON.stringify({ markdown, options }));
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
 test('the generated ESM implementation is synchronized with index.js', () => {
   run(process.execPath, ['scripts/build-esm.mjs', '--check'], projectRoot);
 });

@@ -152,6 +152,84 @@ import 'a'`, expected: '' },
       expect(removeMd(string)).to.equal(expected);
     });
 
+    describe('images with a link separator', function () {
+      // Expected output with image alt text enabled and disabled, respectively.
+      const cases = [
+        ['standalone image', '![Lake](lake.jpg)', 'Lake', ''],
+        ['adjacent images and links', '[A](a)![L](l)![M](m)[B](b)', 'A: aLMB: b', 'A: aB: b'],
+        ['title and Unicode alt text', 'x ![湖 🌊](lake.jpg "Lake view") y', 'x 湖 🌊 y', 'x  y'],
+        ['empty alt and destination', 'a![](photo)b![Lake]()c', 'abLakec', 'abc'],
+        ['formatted alt text', '![**Lake** <em>view</em>](lake)', 'Lake view', ''],
+        ['brackets in alt text', '![Lake [north] shore](photo)', 'Lake [north] shore', ''],
+        ['literal replacement tokens in alt text', '![$1 $$ $&](lake)', '$1 $$ $&', ''],
+        ['linked badge', '[![Build](badge.svg)](status)', 'Build: status', ''],
+        ['image within a link label', '[See ![map](tile) here](guide)', 'See map here: guide', 'See  here: guide'],
+        ['nested images and links in the description', '![A ![map](tile) and [key](legend)](photo)', 'A map and key', ''],
+        ['nested brackets in a description', '![a [b [c]] d](photo)', 'a [b [c]] d', ''],
+        ['nested parentheses in an image source', '![Lake](dir(a(b)c)d.png)', 'Lake', ''],
+        ['escaped parentheses in an image source', '![Lake](photo\\).png)', 'Lake', ''],
+        ['quoted title containing delimiters', '![Lake](p "see ) and ![other](secret)")', 'Lake', ''],
+        ['parenthesis in an angle-delimited source', '![Lake](<images/a)b.jpg>)', 'Lake', ''],
+        ['escaped bracket in a description', '![a\\]b](p)', 'a\\]b', ''],
+        ['literal closing punctuation before an image', 'literal ](see ![Lake](photo))',
+          'literal ](see Lake)', 'literal ](see )'],
+        ['image-like syntax inside an ordinary destination', '[go](foo/![sample](img).html)', 'go: foo/sample', 'go: foo/'],
+        ['angle-delimited ordinary destination', '[go](<https://example.com>) ![Lake](pic)', 'go:  Lake', 'go:  '],
+        ['complete image in an unmatched label', '![[![Lake](img)', '![[Lake', '![['],
+        ['incomplete destination', '![Lake](', '![Lake](', '![Lake]('],
+        ['complex image after ordinary paragraphs', '![A](p)\n\n![B](p "quote )")', 'A\n\nB', '\n\n'],
+        ['image-only list item before a heading', '- Active\n- ![Downloads](badge)\n\n## Install',
+          'Active\nDownloads\n\nInstall', 'Active\n\nInstall'],
+        ['reference image next to an ordinary link', '![Lake][pic] [Read](docs)', 'Lake Read: docs', ' Read: docs'],
+        ['autolink and HTML', '<b>![Lake](<https://host/img>)</b> <https://host/>', 'Lake https://host/', ' https://host/'],
+        ['punctuation and whitespace', 'Bang! [Read](docs)\r\n![L](i).', 'Bang! Read: docs\r\nL.', 'Bang! Read: docs\r\n.'],
+        ['incomplete image before a link', '![incomplete] and [Read](docs)', '![incomplete] and Read: docs', '![incomplete] and Read: docs'],
+        ['escaped image opener', '\\![Read](docs)', '\\!Read: docs', '\\!Read: docs'],
+        ['literal backslash before an image', '\\\\![Lake](i)', '\\\\Lake', '\\\\'],
+      ];
+      for (const [name, input, withAlt, withoutAlt] of cases) {
+        it(name, function () {
+          expect(removeMd(input, { separateLinksAndTexts: ': ' })).to.equal(withAlt);
+          expect(removeMd(input, { separateLinksAndTexts: ': ', useImgAltText: true })).to.equal(withAlt);
+          expect(removeMd(input, { separateLinksAndTexts: ': ', useImgAltText: false })).to.equal(withoutAlt);
+        });
+      }
+
+      for (const ending of ['\n', '\r\n', '\r']) {
+        it('keeps line breaks in alt text and stops at a blank line with ' + JSON.stringify(ending), function () {
+          const options = { separateLinksAndTexts: ': ' };
+          expect(removeMd('![A' + ending + 'B](pic)', options)).to.equal('A' + ending + 'B');
+          const gap = ending + ' ' + ending;
+          expect(removeMd('![broken' + gap + 'label](url)', options)).to.equal('!broken' + gap + 'label: url');
+        });
+      }
+
+      it('keeps the existing empty-link behavior when a badge is the whole label', function () {
+        const input = '[![Build](badge.svg)](status)';
+        expect(removeMd(input, { separateLinksAndTexts: ': ', useImgAltText: false, replaceLinksWithURL: true }))
+          .to.equal('status');
+        expect(removeMd('[![](badge.svg)](status)', { separateLinksAndTexts: ': ' })).to.equal('');
+      });
+
+      it('preserves list, HTML, autolink and replacement-string options in the same input', function () {
+        const input = '- <sub>![Lake](photo)</sub> [Read](docs) <https://example.com/![L](i)>';
+        const options = { separateLinksAndTexts: ' $$ ', htmlTagsToSkip: ['sub'], listUnicodeChar: '•' };
+        expect(removeMd(input, options)).to.equal('• <sub>Lake</sub> Read $ docs https://example.com/![L](i)');
+      });
+
+      it('keeps separator precedence for ordinary links in URL-only mode', function () {
+        const input = '![Lake](photo) [Read](docs)';
+        for (const [useImgAltText, image] of [[true, 'Lake'], [false, '']]) {
+          expect(removeMd(input, { useImgAltText, replaceLinksWithURL: true, separateLinksAndTexts: ' → ' }))
+            .to.equal(image + ' Read → docs');
+          for (const separator of ['', null]) {
+            expect(removeMd(input, { useImgAltText, replaceLinksWithURL: true, separateLinksAndTexts: separator }))
+              .to.equal(image + ' docs');
+          }
+        }
+      });
+    });
+
     it('should strip code tags', function () {
       const string = 'In `Getting Started` we set up `something` foo.';
       const expected = 'In Getting Started we set up something foo.';
@@ -380,7 +458,7 @@ import 'a'`, expected: '' },
       it('keeps autolinks literal while applying the configured link and image options', function () {
         const input = `[label](dest) <${url}/[a](b)> ![alt](image)`;
         expect(removeMd(input, { replaceLinksWithURL: true, useImgAltText: false })).to.equal(`dest ${url}/[a](b) `);
-        expect(removeMd(input, { separateLinksAndTexts: ': ' })).to.equal(`label: dest ${url}/[a](b) !alt: image`);
+        expect(removeMd(input, { separateLinksAndTexts: ': ' })).to.equal(`label: dest ${url}/[a](b) alt`);
       });
 
       it('distinguishes an autolink from an angle-delimited Markdown link destination', function () {
