@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.3](.github/release-notes/0.8.3.md)
+
+### Fixed
+
+- Honor `useImgAltText` when `separateLinksAndTexts` is enabled. With a `: ` separator, `![Lake](lake.jpg)` previously became `!Lake: lake.jpg`. It now produces `Lake` with alt text enabled or an empty string with it disabled. [PR #148](https://github.com/zuchka/remove-markdown/pull/148)
+
 ## [0.8.2](.github/release-notes/0.8.2.md)
 
 ### Fixed
