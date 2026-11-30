@@ -219,13 +219,13 @@ const complexImageContext = new RegExp([
   '!(?=\\[)(?!' + simpleImageLabel + simpleDestination + ')',
   /\](?=\()/.source + '(?!' + simpleDestination + ')',
 ].join('|'));
+const blankLine = /(?:\n|\r(?!\n))[ \t]*[\r\n]/;
 const imageTokens = new RegExp([
   /\\[\\!\[\]()]/.source, simpleImage.source,
-  /\]/.source + simpleDestination, /!\[|\[|\]\(/.source,
+  /\]/.source + simpleDestination, /!\[|\[|\]\(|\]/.source, blankLine.source,
 ].join('|'), 'g');
 
 const escapedChar = /\\[^\r\n]/;
-const blankLine = /(?:\n|\r(?!\n))[ \t]*[\r\n]/;
 const labelDelimiters = new RegExp([escapedChar, /[\[\]]/, blankLine].map(p => p.source).join('|'), 'g');
 const destinationDelimiters = new RegExp([
   escapedChar,
@@ -247,6 +247,7 @@ function resolveInlineImages(text, keepAlt) {
   let result = copied ? text.slice(0, copied).replace(simpleImage, replacement) : '';
   imageTokens.lastIndex = copied;
   const visibleLabelEnds = [];
+  let openBrackets = 0;
   let match;
   while ((match = imageTokens.exec(text))) {
     const token = match[0];
@@ -254,7 +255,12 @@ function resolveInlineImages(text, keepAlt) {
     if (match[1] !== undefined) {
       result += text.slice(copied, at) + (keepAlt ? match[1] : '');
       copied = imageTokens.lastIndex;
-    } else if (token.startsWith('](')) {
+    } else if (token[0] === '\n' || token[0] === '\r') {
+      openBrackets = 0;
+    } else if (token[0] === ']') {
+      if (!openBrackets) continue;
+      openBrackets--;
+      if (token === ']') continue;
       const end = token.endsWith(')') ? imageTokens.lastIndex - 1 : urlEnd(at + 1);
       if (end < 0) continue;
       if (visibleLabelEnds.length && visibleLabelEnds[visibleLabelEnds.length - 1] === at) {
@@ -263,7 +269,9 @@ function resolveInlineImages(text, keepAlt) {
         copied = end + 1;
       }
       imageTokens.lastIndex = end + 1;
-    } else if (token === '![' || (token === '[' && visibleLabelEnds.length)) {
+    } else if (token === '![' || token === '[') {
+      openBrackets++;
+      if (token === '[' && !visibleLabelEnds.length) continue;
       const close = labelEnd(imageTokens.lastIndex - 1);
       if (close < 0 || text[close + 1] !== '(') continue;
       const end = urlEnd(close + 1);
@@ -273,6 +281,7 @@ function resolveInlineImages(text, keepAlt) {
         copied = imageTokens.lastIndex;
         visibleLabelEnds.push(close);
       } else {
+        openBrackets--;
         copied = imageTokens.lastIndex = end + 1;
       }
     }
