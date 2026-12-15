@@ -287,6 +287,17 @@ function resolveInlineImages(text, keepAlt) {
   return copied ? result + text.slice(copied) : text;
 }
 
+// Preserve full-string $` and $' expansion when applying a native replacement template to a single match.
+function replaceMatched(match, pattern, replacement, offset, full) {
+  if (!/\$[`']/.test(replacement)) return match.replace(pattern, replacement);
+  const expanded = replacement.replace(/\$([$`'])/g, (_, kind) => {
+    if (kind === '$') return '$$';
+    const slice = kind === '`' ? full.slice(0, offset) : full.slice(offset + match.length);
+    return slice.replace(/\$/g, '$$$$');
+  });
+  return match.replace(pattern, expanded);
+}
+
 module.exports = function(md, options) {
   options = options || {};
   options.listUnicodeChar = options.hasOwnProperty('listUnicodeChar') ? options.listUnicodeChar : false;
@@ -336,10 +347,23 @@ module.exports = function(md, options) {
     }
     if (options.stripListLeaders) {
       if (options.listUnicodeChar) {
-        const replacement = options.listUnicodeChar + ' $1';
-        output = output.replace(/^([\s\t]*)([\*\-\+]|\d+\.)\s+/gm, urls ? escapeMarker(replacement) : replacement);
-      } else
-        output = output.replace(/^([\s\t]*)([\*\-\+]|\d+\.)\s+/gm, '$1');
+        const rawBullet = '' + options.listUnicodeChar;
+        const bullet = urls ? escapeMarker(rawBullet) : rawBullet;
+        const listLeaderPattern = /^(?=[\s*\-+\d])([\s\t]*)(?:([\*\-\+]|\d+\.)\s+|(?=\S|$))/gm;
+        if (bullet.includes('$')) {
+          const replacement = bullet + ' $1';
+          output = output.replace(listLeaderPattern, (match, indent, marker, offset, full) =>
+            marker ? replaceMatched(match, /^([\s\t]*)([\*\-\+]|\d+\.)\s+/, replacement, offset, full) : match,
+          );
+        } else {
+          const prefix = bullet + ' ';
+          output = output.replace(listLeaderPattern, (match, indent, marker) =>
+            marker ? prefix + indent : match,
+          );
+        }
+      } else {
+        output = output.replace(/^([^\S\r\n\u2028\u2029]*)([\*\-\+]|\d+\.)\s+/gm, '$1');
+      }
     }
     if (options.gfm) {
       output = output
