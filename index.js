@@ -5,9 +5,9 @@ const autolinkTokens = new RegExp([
   /\\\\/,
   webAutolink,
   // A backtick in the info string rules out a backtick fence, but is valid in a tilde fence.
-  /(?:^|\n) {0,3}(?<fence>`{3,}(?![^\n]*`)|~{3,})[^\n]*[\s\S]*?(?:\n {0,3}(?=\k<fence>)(?:`+|~+)[ \t]*\r?(?=\n|$)|$)/,
-  // Inline code closes on a whole backtick run of the opening length, within the paragraph.
-  /(?<ticks>`+)(?!`)(?:[^`\n]|\n(?![ \t]*\r?\n)|`+(?!`))*?\k<ticks>(?!`)|`+/,
+  /(?:^|\n) {0,3}(?<fence>`{3,}(?!`)(?![^`\n]*`)|~{3,})[^\n]*[\s\S]*?(?:\n {0,3}(?=\k<fence>)(?:`+|~+)[ \t]*\r?(?=\n|$)|$)/,
+  // Inline backtick runs are paired in linear time per paragraph inside protectAutolinks.
+  /`+/,
   /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)/,
   /<(?:\/?[a-z][a-z0-9-]*(?=[\s/>])|![a-z])(?:[^"'>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*>?/,
   /[ \t]<=?(?=\s)|<[^>]*(?:>|$)/,
@@ -149,6 +149,36 @@ function protectAutolinks(text, beforeRules, urls) {
     codeLine = null;
   }
   const blank = scan.includes('\r\n') ? '\n\r\n' : '\n\n';
+  const blankLineEnd = /\n[ \t]*\r?\n/g;
+  let tickParaEnd = -1;
+  let ticksByLen = null;
+  function inlineCodeEnd(offset, runLen) {
+    if (offset >= tickParaEnd) {
+      blankLineEnd.lastIndex = offset;
+      const gap = blankLineEnd.exec(scan);
+      tickParaEnd = gap ? gap.index : scan.length;
+      ticksByLen = new Map();
+      let p = scan.indexOf('`', offset);
+      while (p !== -1 && p < tickParaEnd) {
+        let end = p + 1;
+        while (end < tickParaEnd && scan.charCodeAt(end) === 96) end++;
+        const run = end - p;
+        let entry = ticksByLen.get(run);
+        if (!entry) {
+          entry = { positions: [], cursor: 0 };
+          ticksByLen.set(run, entry);
+        }
+        entry.positions.push(p);
+        p = scan.indexOf('`', end);
+      }
+    }
+    const entry = ticksByLen.get(runLen);
+    if (!entry) return -1;
+    const { positions } = entry;
+    while (entry.cursor < positions.length && positions[entry.cursor] <= offset) entry.cursor++;
+    return entry.cursor < positions.length ? positions[entry.cursor] + runLen : -1;
+  }
+
   let cursor = 0;
   while (cursor <= lastCandidate) {
     contextStart.lastIndex = cursor;
@@ -160,7 +190,7 @@ function protectAutolinks(text, beforeRules, urls) {
     do {
       const token = autolinkTokens.exec(scan);
       if (!token) return result + literal();
-      const [match, url, fence] = token;
+      let [match, url, fence] = token;
       // Fences close on at most three spaces of indentation. Other multiline
       // tokens can change length if an indented line hides their closing delimiter.
       if (codeLine && !fence) {
@@ -169,12 +199,22 @@ function protectAutolinks(text, beforeRules, urls) {
           cursor = end;
           break;
         }
+      }
+      if (!fence && match[0] === '`') {
+        const closeEnd = inlineCodeEnd(token.index, match.length);
+        if (closeEnd >= 0) {
+          match = scan.slice(token.index, closeEnd);
+          autolinkTokens.lastIndex = closeEnd;
+        }
+      }
+      if (codeLine && !fence) {
         // For a code span, comment or generic <...> range, masking its interior
         // leaves its closing delimiter intact. HTML attributes can also hide quotes.
         if (/\n(?: {4}| {0,3}\t)/.test(match) &&
             (/^<(?:\/?[a-z]|![a-z])/i.test(match) || codeLine(autolinkTokens.lastIndex - 1) >= 0)) {
           scan = autolinkContext(beforeRules, text);
           codeLine = null;
+          tickParaEnd = -1;
           break;
         }
       }
