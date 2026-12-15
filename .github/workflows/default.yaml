@@ -57,6 +57,19 @@ jobs:
       - run: npm run test:differential
       - run: npm run test:bundlers
 
+  performance:
+    name: Linear-scaling regression checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci
+      - run: npm run test:performance
+
   package-platform:
     name: Package smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
