@@ -60,6 +60,13 @@ const worker = `
     prefixImageBypass: n => ['![x](y)' + '![a'.repeat(n)],
     prefixFootnoteBypass: n => ['[^x]' + '[^a'.repeat(n)],
     prefixRefDefBypass: n => ['foo]: ' + '[a'.repeat(n)],
+    htmlAngles: n => ['<'.repeat(n)],
+    htmlAlternating: n => ['<a'.repeat(n)],
+    htmlSkipRepeated: n => ['<b '.repeat(n) + '>', { htmlTagsToSkip: ['b'] }],
+    abbrRepeated: n => ['*['.repeat(n), { abbr: true }],
+    abbrWithColons: n => ['*[]:'.repeat(n), { abbr: true }],
+    separatedLinksUnclosed: n => ['[a'.repeat(n) + '](b', { separateLinksAndTexts: ': ' }],
+    unclosedImagesSeparated: n => ['![a](b'.repeat(n), { separateLinksAndTexts: ': ' }],
   };
   const build = builders[name];
   function minMs(n) {
@@ -116,6 +123,13 @@ const scalingCases = [
   ['prefixImageBypass', 7500],
   ['prefixFootnoteBypass', 7500],
   ['prefixRefDefBypass', 7500],
+  ['htmlAngles', 15000],
+  ['htmlAlternating', 7500],
+  ['htmlSkipRepeated', 7500],
+  ['abbrRepeated', 7500],
+  ['abbrWithColons', 5000],
+  ['separatedLinksUnclosed', 7500],
+  ['unclosedImagesSeparated', 5000],
 ];
 
 for (const [name, smallN] of scalingCases) {

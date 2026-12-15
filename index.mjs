@@ -498,6 +498,30 @@ function stripDelimitedRuns(text, ch, minRun, wordBoundary) {
   return copied ? out + text.slice(copied) : text;
 }
 
+function htmlRegex(options) {
+  let regex = /<[^>]*>/g;
+  if (options.htmlTagsToSkip && options.htmlTagsToSkip.length > 0) {
+    // Create a regex that matches tags not in htmlTagsToSkip (evaluated on slice ending at last `>`).
+    const tags = options.htmlTagsToSkip.join('|');
+    regex = new RegExp(`<(?!\\/?(${tags})(?=>|\\s))[^>]*>`, 'g');
+  }
+  return regex;
+}
+
+function stripHtml(text, regex) {
+  const lastGt = text.lastIndexOf('>');
+  if (lastGt === -1) return text;
+  const head = text.slice(0, lastGt + 1);
+  const tail = text.slice(lastGt + 1);
+  const spacedComparison = /[ \t]<=?(?=\s)/;
+  if (spacedComparison.test(head)) {
+    // Match the operator from its leading whitespace, before < can start an HTML match.
+    const htmlOrComparison = new RegExp(spacedComparison.source + '|' + regex.source, 'g');
+    return head.replace(htmlOrComparison, match => match[0] === '<' ? '' : match) + tail;
+  }
+  return head.replace(regex, '') + tail;
+}
+
 function stripFootnotes(text) {
   if (!text.includes('[^')) return text;
   let lastLine = text.length;
@@ -619,35 +643,37 @@ export default function removeMarkdown(md, options) {
     }
     if (options.abbr) {
       // Remove abbreviations
-      output = output.replace(/\*\[.*\]:.*\n/, '');
+      let removedAbbr = false;
+      output = output.replace(/\*\[.*(\n)?/g, (match, nl) =>
+        !removedAbbr && nl && match.indexOf(']:', 2) !== -1 ? (removedAbbr = true, '') : match,
+      );
     }
 
-    let htmlReplaceRegex = /<[^>]*>/g
-    if (options.htmlTagsToSkip && options.htmlTagsToSkip.length > 0) {
-      // Create a regex that matches tags not in htmlTagsToSkip
-      const joinedHtmlTagsToSkip = options.htmlTagsToSkip.join('|')
-      htmlReplaceRegex = new RegExp(
-        `<(?!\/?(${joinedHtmlTagsToSkip})(?=>|\\s[^>]*>))[^>]*>`,
-        'g',
-      )
-    }
+    const htmlReplaceRegex = htmlRegex(options);
 
     if (options.separateLinksAndTexts) {
       if (output.includes('![')) output = resolveInlineImages(output, options.useImgAltText);
-      const replacement = '$1' + options.separateLinksAndTexts + '$2';
-      output = output.replace(/\[([^\]]+)\]\(([^)]+)\)/g, urls ? escapeMarker(replacement) : replacement);
+      const rawSep = '' + options.separateLinksAndTexts;
+      const lastParen = output.lastIndexOf(')');
+      if (lastParen !== -1) {
+        const sep = urls ? escapeMarker(rawSep) : rawSep;
+        const head = output.slice(0, lastParen + 1);
+        const tail = output.slice(lastParen + 1);
+        const sepLinkPattern = /\[([^\]]+)(?:\]\(([^)]+)\))?/g;
+        if (sep.includes('$')) {
+          const replacement = '$1' + sep + '$2';
+          output = head.replace(sepLinkPattern, (match, text, url, offset) =>
+            url === undefined ? match : replaceMatched(match, /\[([^\]]+)\]\(([^)]+)\)/, replacement, offset, output),
+          ) + tail;
+        } else {
+          output = head.replace(sepLinkPattern, (match, text, url) =>
+            url === undefined ? match : text + sep + url,
+          ) + tail;
+        }
+      }
     }
 
-    const spacedComparison = /[ \t]<=?(?=\s)/;
-    if (spacedComparison.test(output)) {
-      // Match the operator from its leading whitespace, before < can start an HTML match.
-      const htmlOrComparison = new RegExp(spacedComparison.source + '|' + htmlReplaceRegex.source, 'g');
-      output = output.replace(htmlOrComparison, match => match[0] === '<' ? '' : match);
-    } else {
-      output = output.replace(htmlReplaceRegex, '');
-    }
-
-    output = output
+    output = stripHtml(output, htmlReplaceRegex)
       // Remove setext-style headers
       .replace(/^[=\-]{2,}\s*$/g, '');
     // Remove footnotes?
