@@ -296,6 +296,10 @@ function isWhitespaceCode(code, text, index) {
   return /\s/.test(text[index]);
 }
 
+function isWordCode(code) {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
 const otherLineBreaks = /[\r\u2028\u2029]/;
 
 function findLineEnd(text, from, hasOtherLb) {
@@ -379,6 +383,121 @@ function stripAtxHeaders(text) {
     hIdx = pos < len ? text.indexOf('#', pos) : -1;
   }
   return copied ? out + text.slice(copied) : text;
+}
+
+// Linear-time equivalent of the variable-length backreference delimiter passes:
+//   * emphasis:  /([\*]+)(\S)(.*?\S)??\1/g             (ch='*', minRun=1, wordBoundary=false)
+//   _ emphasis:  /(^|\W)([_]+)(\S)(.*?\S)??\2($|\W)/g  (ch='_', minRun=1, wordBoundary=true)
+//   code fence:  /(`{3,})(.*?)\1/gm                    (ch='`', minRun=3, wordBoundary=false)
+function stripDelimitedRuns(text, ch, minRun, wordBoundary) {
+  const needle = minRun > 1 ? ch.repeat(minRun) : ch;
+  let pos = text.indexOf(needle);
+  if (pos === -1) return text;
+  const len = text.length;
+  const chCode = ch.charCodeAt(0);
+  const hasOtherLb = otherLineBreaks.test(text);
+  let out = '';
+  let copied = 0;
+  let consumedEnd = -1;
+  const starts = [];
+  const ends = [];
+  const closeCaps = [];
+  const sufMax = [];
+
+  while (pos !== -1 && pos < len) {
+    const lineEnd = findLineEnd(text, pos, hasOtherLb);
+    starts.length = 0;
+    ends.length = 0;
+    closeCaps.length = 0;
+    while (pos !== -1 && pos < lineEnd) {
+      let end = pos + 1;
+      while (end < lineEnd && text.charCodeAt(end) === chCode) end++;
+      const runLen = end - pos;
+      let closeCap = 0;
+      if (minRun > 1) {
+        closeCap = runLen >= minRun ? runLen : 0;
+      } else if (!wordBoundary || end === len || !isWordCode(text.charCodeAt(end))) {
+        closeCap = pos > 0 && !isWhitespaceCode(text.charCodeAt(pos - 1), text, pos - 1) ? runLen : runLen - 1;
+      }
+      starts.push(pos);
+      ends.push(end);
+      closeCaps.push(closeCap);
+      pos = text.indexOf(needle, end);
+    }
+
+    const m = starts.length;
+    sufMax.length = m;
+    let maxSoFar = 0;
+    for (let i = m - 1; i >= 0; i--) {
+      sufMax[i] = maxSoFar;
+      if (closeCaps[i] > maxSoFar) maxSoFar = closeCaps[i];
+    }
+
+    let i = 0;
+    while (i < m) {
+      const s = starts[i];
+      const e = ends[i];
+      const runLen = e - s;
+      if (wordBoundary && s > 0 && (s - 1 <= consumedEnd || isWordCode(text.charCodeAt(s - 1)))) {
+        i++;
+        continue;
+      }
+      let openCap;
+      let kSelf;
+      if (minRun > 1) {
+        openCap = runLen >= minRun ? runLen : 0;
+        kSelf = runLen >= 2 * minRun ? (runLen >> 1) : 0;
+      } else {
+        openCap = e < lineEnd && !isWhitespaceCode(text.charCodeAt(e), text, e) ? runLen : runLen - 1;
+        const canSelf = !wordBoundary || e === len || !isWordCode(text.charCodeAt(e));
+        kSelf = canSelf && runLen >= 3 ? ((runLen - 1) >> 1) : 0;
+      }
+      const kLater = openCap < sufMax[i] ? openCap : sufMax[i];
+
+      if (kLater >= minRun && kLater > kSelf) {
+        let j = i + 1;
+        while (closeCaps[j] < kLater) j++;
+        const js = starts[j];
+        const je = ends[j];
+        const closePos = minRun > 1 ? js : wordBoundary ? je - kLater
+          : (js > 0 && !isWhitespaceCode(text.charCodeAt(js - 1), text, js - 1) ? js : js + 1);
+        const matchEnd = closePos + kLater;
+        out += text.slice(copied, s) + text.slice(s + kLater, closePos);
+        copied = matchEnd;
+        if (wordBoundary) {
+          if (je < len) consumedEnd = je;
+          i = j + 1;
+        } else if (matchEnd < je) {
+          starts[j] = matchEnd;
+          i = j;
+        } else {
+          i = j + 1;
+        }
+      } else if (kSelf >= minRun) {
+        if (minRun > 1) {
+          out += text.slice(copied, s);
+          copied = s + 2 * kSelf;
+          if (copied < e) starts[i] = copied; else i++;
+        } else if (wordBoundary) {
+          out += text.slice(copied, s) + text.slice(s + kSelf, e - kSelf);
+          copied = e;
+          if (e < len) consumedEnd = e;
+          i++;
+        } else {
+          out += text.slice(copied, s) + ch;
+          copied = s + 2 * kSelf + 1;
+          if (copied < e) starts[i] = copied; else i++;
+        }
+      } else {
+        i++;
+      }
+    }
+  }
+  return copied ? out + text.slice(copied) : text;
+}
+
+function stripEmphasis(text) {
+  return stripDelimitedRuns(stripDelimitedRuns(text, '*', 1, false), '_', 1, true);
 }
 
 // Preserve full-string $` and $' expansion when applying a native replacement template to a single match.
@@ -516,15 +635,10 @@ module.exports = function(md, options) {
       // Remove reference-style links?
       .replace(/^\s{1,2}\[(.*?)\]: (\S+)( ".*?")?\s*$/g, '');
     // Remove atx-style headers
-    output = stripAtxHeaders(output)
-      // Remove * emphasis
-      .replace(/([\*]+)(\S)(.*?\S)??\1/g, '$2$3')
-      // Remove _ emphasis. Unlike *, _ emphasis gets rendered only if
-      //   1. Either there is a whitespace character before opening _ and after closing _.
-      //   2. Or _ is at the start/end of the string.
-      .replace(/(^|\W)([_]+)(\S)(.*?\S)??\2($|\W)/g, '$1$3$4$5')
-      // Remove single-line code blocks (already handled multiline above in gfm section)
-      .replace(/(`{3,})(.*?)\1/gm, '$2')
+    output = stripAtxHeaders(output);
+    // Remove * and _ emphasis, and single-line code blocks (already handled multiline above in gfm section)
+    output = stripEmphasis(output);
+    output = stripDelimitedRuns(output, '`', 3, false)
       // Remove inline code
       .replace(/`(.+?)`/g, '$1')
       // // Replace two or more newlines with exactly two? Not entirely sure this belongs here...
