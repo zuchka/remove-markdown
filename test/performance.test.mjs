@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import test from 'node:test';
+
+import removeMdEsm from '../index.mjs';
+
+const entryCjs = fileURLToPath(new URL('../index.js', import.meta.url));
+const entryEsmUrl = pathToFileURL(fileURLToPath(new URL('../index.mjs', import.meta.url))).href;
+
+// Measure linear scaling (N -> 4N) in an isolated child process.
+// Taking the minimum of 5 runs filters OS/GC jitter; linear code grows ~4x
+// while quadratic grows ~16x and cubic grows ~64x.
+const worker = `
+  const { performance } = require('node:perf_hooks');
+  const removeMd = require(process.argv[1]);
+  const name = process.argv[2];
+  const smallN = Number(process.argv[3]);
+  const largeN = smallN * 4;
+  const tick = String.fromCharCode(96);
+  const staircase = (n, fn) => {
+    const k = Math.max(4, Math.floor(Math.sqrt(2 * n)));
+    return Array.from({ length: k }, (_, i) => fn(k - i)).join('');
+  };
+  const builders = {
+    atxHeaderSpaces: n => ['# ' + ' '.repeat(n) + 'x'],
+    // Regression guards for stripAtxHeaders (must not regress to O(n^2) on no-space # lines).
+    atxNoSpaceHash: n => ['#a\\n'.repeat(n)],
+    atxEmptyHashLines: n => ['#\\n'.repeat(n)],
+    atxSevenHashes: n => ['#######\\n'.repeat(n)],
+    plainNewlines: n => ['x' + '\\n'.repeat(n)],
+    plainCrlf: n => ['x' + '\\r\\n'.repeat(n)],
+    pureWhitespace: n => [' \\n'.repeat(n)],
+    pureWhitespaceBullet: n => [' \\n'.repeat(n), { listUnicodeChar: '•' }],
+    pureWhitespaceMarker: n => [' \\n'.repeat(n) + '-#'],
+  };
+  const build = builders[name];
+  function minMs(n) {
+    const [input, options] = build(n);
+    removeMd(input, options ? { ...options } : undefined); // warmup
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      removeMd(input, options ? { ...options } : undefined);
+      const elapsed = performance.now() - start;
+      if (elapsed < best) best = elapsed;
+    }
+    return best;
+  }
+  const smallMs = minMs(smallN);
+  const largeMs = minMs(largeN);
+  process.stdout.write(JSON.stringify({ smallMs, largeMs }));
+`;
+
+const scalingCases = [
+  ['atxHeaderSpaces', 7500],
+  ['atxNoSpaceHash', 10000],
+  ['atxEmptyHashLines', 10000],
+  ['atxSevenHashes', 5000],
+  ['plainNewlines', 15000],
+  ['plainCrlf', 7500],
+  ['pureWhitespace', 7500],
+  ['pureWhitespaceBullet', 7500],
+  ['pureWhitespaceMarker', 7500],
+];
+
+for (const [name, smallN] of scalingCases) {
+  test(`${name} scales linearly from ${smallN} to ${smallN * 4}`, () => {
+    const result = spawnSync(process.execPath, ['-e', worker, entryCjs, name, String(smallN)], {
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    const { smallMs, largeMs } = JSON.parse(result.stdout);
+    assert.ok(Number.isFinite(smallMs) && Number.isFinite(largeMs));
+    const maxAllowed = Math.max(smallMs * 8, 15);
+    assert.ok(
+      largeMs <= maxAllowed && largeMs < 1000,
+      `${name}: 4x input grew from ${smallMs.toFixed(2)} ms to ${largeMs.toFixed(2)} ms (limit ${maxAllowed.toFixed(2)} ms)`,
+    );
+  });
+}
+
+test('portable ESM entry handles adversarial header and newline inputs in bounded time', () => {
+  const esmScript = `
+    import { performance } from 'node:perf_hooks';
+    import removeMd from ${JSON.stringify(entryEsmUrl)};
+    const start = performance.now();
+    removeMd('# ' + ' '.repeat(30000) + 'x');
+    removeMd('x' + '\\n'.repeat(60000));
+    process.stdout.write(String(performance.now() - start));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', esmScript], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const duration = Number(result.stdout);
+  assert.ok(Number.isFinite(duration) && duration < 1000, `ESM bundle took ${duration.toFixed(1)} ms`);
+});
+
+test('long runs of characters are handled without arbitrary truncation', () => {
+  const banner = '#'.repeat(120);
+  assert.equal(removeMdEsm('```\n' + banner + '\n```'), banner);
+  assert.equal(removeMdEsm('x' + '\n'.repeat(60000)), 'x' + '\n'.repeat(60000));
+});

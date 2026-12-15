@@ -289,6 +289,100 @@ function resolveInlineImages(text, keepAlt) {
   return copied ? result + text.slice(copied) : text;
 }
 
+function isLineBreak(code) {
+  return code === 10 || code === 13 || code === 0x2028 || code === 0x2029;
+}
+
+function isWhitespaceCode(code, text, index) {
+  if (code <= 127) return code === 32 || (code >= 9 && code <= 13);
+  return /\s/.test(text[index]);
+}
+
+const otherLineBreaks = /[\r\u2028\u2029]/;
+
+function findLineEnd(text, from, hasOtherLb) {
+  if (!hasOtherLb) {
+    const nl = text.indexOf('\n', from);
+    return nl === -1 ? text.length : nl;
+  }
+  const len = text.length;
+  let i = from;
+  while (i < len && !isLineBreak(text.charCodeAt(i))) i++;
+  return i;
+}
+
+// Linear-time equivalent of /^(\n)?\s{0,}#{1,6}\s*( (.+))? +#+$|^(\n)?\s{0,}#{1,6}\s*( (.+))?$/gm.
+function stripAtxHeaders(text) {
+  let hIdx = text.indexOf('#');
+  if (hIdx === -1) return text;
+  const len = text.length;
+  const hasOtherLb = otherLineBreaks.test(text);
+  let out = '';
+  let copied = 0;
+  let pos = 0;
+
+  while (hIdx !== -1) {
+    let wsStart = hIdx;
+    while (wsStart > pos && isWhitespaceCode(text.charCodeAt(wsStart - 1), text, wsStart - 1)) wsStart--;
+    let matchStart = -1;
+    if (wsStart === 0 || isLineBreak(text.charCodeAt(wsStart - 1))) {
+      matchStart = wsStart;
+    } else {
+      for (let k = wsStart; k < hIdx; k++) {
+        if (isLineBreak(text.charCodeAt(k))) { matchStart = k + 1; break; }
+      }
+    }
+    if (matchStart === -1) {
+      pos = findLineEnd(text, hIdx + 1, hasOtherLb) + 1;
+      hIdx = pos < len ? text.indexOf('#', pos) : -1;
+      continue;
+    }
+
+    const nl = text.charCodeAt(matchStart) === 10 ? '\n' : '';
+    let cur = hIdx;
+    let hashCount = 0;
+    while (cur < len && hashCount < 6 && text.charCodeAt(cur) === 35) { cur++; hashCount++; }
+    const hashEnd = cur;
+    let p = hashEnd;
+    let lastLb = -1;
+    while (p < len && isWhitespaceCode(text.charCodeAt(p), text, p)) {
+      if (isLineBreak(text.charCodeAt(p))) lastLb = p;
+      p++;
+    }
+    if (p === len) {
+      out += text.slice(copied, matchStart) + nl;
+      copied = len;
+      break;
+    }
+
+    const lineStart = lastLb === -1 ? hashEnd : lastLb + 1;
+    const lineEnd = findLineEnd(text, p, hasOtherLb);
+    let lastSpace = p - 1;
+    while (lastSpace >= lineStart && text.charCodeAt(lastSpace) !== 32) lastSpace--;
+    if (lastSpace >= lineStart) {
+      let contentStart = lastSpace + 1;
+      let contentEnd = lineEnd;
+      let h = lineEnd;
+      while (h > p && text.charCodeAt(h - 1) === 35) h--;
+      if (h < lineEnd) {
+        if (h === p && lastSpace === p - 1) contentStart = contentEnd;
+        else if (h > contentStart && text.charCodeAt(h - 1) === 32) contentEnd = h - 1;
+      }
+      out += text.slice(copied, matchStart) + nl + text.slice(contentStart, contentEnd);
+      copied = lineEnd;
+      pos = lineEnd + 1;
+    } else if (lastLb !== -1) {
+      out += text.slice(copied, matchStart) + nl;
+      copied = lastLb;
+      pos = lastLb > matchStart && isLineBreak(text.charCodeAt(lastLb - 1)) ? lastLb : lastLb + 1;
+    } else {
+      pos = lineEnd + 1;
+    }
+    hIdx = pos < len ? text.indexOf('#', pos) : -1;
+  }
+  return copied ? out + text.slice(copied) : text;
+}
+
 // Preserve full-string $` and $' expansion when applying a native replacement template to a single match.
 function replaceMatched(match, pattern, replacement, offset, full) {
   if (!/\$[`']/.test(replacement)) return match.replace(pattern, replacement);
@@ -422,9 +516,9 @@ export default function removeMarkdown(md, options) {
       .replace(/^(\n)?\s{0,3}>\s?/gm, '$1')
       // .replace(/(^|\n)\s{0,3}>\s?/g, '\n\n')
       // Remove reference-style links?
-      .replace(/^\s{1,2}\[(.*?)\]: (\S+)( ".*?")?\s*$/g, '')
-      // Remove atx-style headers
-      .replace(/^(\n)?\s{0,}#{1,6}\s*( (.+))? +#+$|^(\n)?\s{0,}#{1,6}\s*( (.+))?$/gm, '$1$3$4$6')
+      .replace(/^\s{1,2}\[(.*?)\]: (\S+)( ".*?")?\s*$/g, '');
+    // Remove atx-style headers
+    output = stripAtxHeaders(output)
       // Remove * emphasis
       .replace(/([\*]+)(\S)(.*?\S)??\1/g, '$2$3')
       // Remove _ emphasis. Unlike *, _ emphasis gets rendered only if
