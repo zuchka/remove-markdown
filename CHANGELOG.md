@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.4](.github/release-notes/0.8.4.md)
+
+### Security
+
+- Fix quadratic and cubic regular-expression backtracking (ReDoS) across the ATX header, list-leader, emphasis, code-fence, footnote, reference-definition, image, inline-link, HTML, abbreviation, link-separator, and autolink-protection passes while preserving existing output. Reported by [@Uditdp0406](https://github.com/Uditdp0406).
+
 ## [0.8.3](.github/release-notes/0.8.3.md)
 
 ### Fixed
