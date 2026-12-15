@@ -496,6 +496,32 @@ function stripDelimitedRuns(text, ch, minRun, wordBoundary) {
   return copied ? out + text.slice(copied) : text;
 }
 
+function stripFootnotes(text) {
+  if (!text.includes('[^')) return text;
+  let lastLine = text.length;
+  while (lastLine > 0 && !isLineBreak(text.charCodeAt(lastLine - 1))) lastLine--;
+  const dropIfClosed = match => match.includes(']', 3) ? '' : match;
+  if (lastLine === 0) return text.replace(/\[\^(?:.+?\](?:: .*?$)?|.*)/g, dropIfClosed);
+  return (
+    text.slice(0, lastLine).replace(/\[\^(?:.+?\]|.*)/g, dropIfClosed) +
+    text.slice(lastLine).replace(/\[\^(?:.+?\](?:: .*?$)?|.*)/g, dropIfClosed)
+  );
+}
+
+function stripImages(text, options) {
+  return text.replace(
+    /\!\[(?:(.*?)\][\[\(].*?[\]\)]|.*)/g,
+    (match, alt) => alt === undefined ? match : (options.useImgAltText ? alt : ''),
+  );
+}
+
+function stripInlineLinks(text, options) {
+  return text.replace(
+    /\[(?:([\s\S]*?)\]\s*[\(\[](.*?)[\)\]]|[\s\S]*)/g,
+    (match, label, url) => label === undefined ? match : (options.replaceLinksWithURL ? url : label),
+  );
+}
+
 function stripEmphasis(text) {
   return stripDelimitedRuns(stripDelimitedRuns(text, '*', 1, false), '_', 1, true);
 }
@@ -621,14 +647,21 @@ module.exports = function(md, options) {
 
     output = output
       // Remove setext-style headers
-      .replace(/^[=\-]{2,}\s*$/g, '')
-      // Remove footnotes?
-      .replace(/\[\^.+?\](\: .*?$)?/g, '')
-      .replace(/\s{0,2}\[.*?\]: .*?$/g, '')
-      // Remove images
-      .replace(/\!\[(.*?)\][\[\(].*?[\]\)]/g, options.useImgAltText ? '$1' : '')
-      // Remove inline links
-      .replace(/\[([\s\S]*?)\]\s*[\(\[](.*?)[\)\]]/g, options.replaceLinksWithURL ? '$2' : '$1')
+      .replace(/^[=\-]{2,}\s*$/g, '');
+    // Remove footnotes?
+    output = stripFootnotes(output);
+    if (output.includes(']: ')) {
+      let from = output.length;
+      while (from > 0 && !isLineBreak(output.charCodeAt(from - 1))) from--;
+      const open = output.indexOf('[', from);
+      if (open !== -1 && output.indexOf(']: ', open + 1) !== -1) {
+        const start = Math.max(0, from - 2);
+        output = output.slice(0, start) + output.slice(start).replace(/\s{0,2}\[.*?\]: .*?$/g, '');
+      }
+    }
+    // Remove images and inline links
+    output = stripImages(output, options);
+    output = stripInlineLinks(output, options)
       // Remove blockquotes
       .replace(/^(\n)?\s{0,3}>\s?/gm, '$1')
       // .replace(/(^|\n)\s{0,3}>\s?/g, '\n\n')

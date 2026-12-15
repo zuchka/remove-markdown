@@ -49,6 +49,17 @@ const worker = `
     alternatingTildes: n => ['~~~a'.repeat(n)],
     prefixTildeBypass: n => ['~~~\\n' + '~~~a'.repeat(n)],
     prefixBacktickBypass: n => [tick.repeat(3) + '\\n' + tick.repeat(3) + tick.repeat(3).concat('a').repeat(n)],
+    emailBrackets: n => ['x' + '['.repeat(n)],
+    alternatingBrackets: n => ['[a'.repeat(n)],
+    multilineUnclosedLinks: n => ['[a](b\\n'.repeat(n)],
+    alternatingImages: n => ['!['.repeat(n)],
+    unclosedImages: n => ['![a](b'.repeat(n)],
+    alternatingFootnotes: n => ['[^'.repeat(n)],
+    footnotesColonsNonFinal: n => ['[^a]: '.repeat(n) + '\\n'],
+    prefixLinkBypass: n => ['[x](y)' + '[a'.repeat(n)],
+    prefixImageBypass: n => ['![x](y)' + '![a'.repeat(n)],
+    prefixFootnoteBypass: n => ['[^x]' + '[^a'.repeat(n)],
+    prefixRefDefBypass: n => ['foo]: ' + '[a'.repeat(n)],
   };
   const build = builders[name];
   function minMs(n) {
@@ -94,6 +105,17 @@ const scalingCases = [
   ['alternatingTildes', 5000],
   ['prefixTildeBypass', 5000],
   ['prefixBacktickBypass', 5000],
+  ['emailBrackets', 15000],
+  ['alternatingBrackets', 7500],
+  ['multilineUnclosedLinks', 5000],
+  ['alternatingImages', 7500],
+  ['unclosedImages', 5000],
+  ['alternatingFootnotes', 7500],
+  ['footnotesColonsNonFinal', 7500],
+  ['prefixLinkBypass', 7500],
+  ['prefixImageBypass', 7500],
+  ['prefixFootnoteBypass', 7500],
+  ['prefixRefDefBypass', 7500],
 ];
 
 for (const [name, smallN] of scalingCases) {
@@ -124,6 +146,7 @@ test('portable ESM entry handles adversarial header and newline inputs in bounde
     removeMd('x' + '\\n'.repeat(60000));
     removeMd('x' + '*'.repeat(60000));
     removeMd(' _a'.repeat(20000));
+    removeMd('[x](y)' + '[a'.repeat(30000));
     process.stdout.write(String(performance.now() - start));
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', esmScript], {
@@ -145,4 +168,6 @@ test('long runs of characters are handled without arbitrary truncation', () => {
   assert.equal(removeMdEsm('x' + '*'.repeat(100)), 'x**');
   assert.equal(removeMdEsm('x ' + '_'.repeat(101)), 'x _');
   assert.equal(removeMdEsm('x ' + '_'.repeat(100)), 'x __');
+  assert.equal(removeMdEsm('x ' + '>'.repeat(120)), 'x ' + '>'.repeat(120));
+  assert.equal(removeMdEsm('x ' + '('.repeat(120)), 'x ' + '('.repeat(120));
 });
