@@ -585,11 +585,11 @@ export default function removeMarkdown(md, options) {
       // Header
         .replace(/\n={2,}/g, '\n')
         // Fenced codeblocks
-        .replace(/~{3}.*\n/g, '')
+        .replace(/~{3}.*(\n)?/g, (match, nl) => nl ? '' : match)
         // Strikethrough
         .replace(/~~/g, '')
         // Fenced codeblocks with backticks
-        .replace(/```(?:.*)\n([\s\S]*?)```/g, (_, code) => code.trim());
+        .replace(/```.*(?:\n([\s\S]*?)```)?/g, (match, code) => code === undefined ? match : code.trim());
     }
     if (options.abbr) {
       // Remove abbreviations

@@ -40,6 +40,15 @@ const worker = `
     alternatingUnderscores: n => [' _a'.repeat(n)],
     descendingAsterisks: n => [staircase(n, len => '*'.repeat(len) + 'a ')],
     descendingUnderscores: n => [staircase(n, len => ' ' + '_'.repeat(len) + 'a')],
+    descendingBackticks: n => [staircase(n, len => tick.repeat(len + 2) + 'a')],
+    emailBackticks: n => ['x' + tick.repeat(n)],
+    emailTildes: n => ['x' + '~'.repeat(n)],
+    alternatingBackticks: n => [tick.repeat(3).concat('a').repeat(n)],
+    alternatingBackticksFence: n => [tick.repeat(3).concat('a').repeat(n) + '\\n'],
+    alternatingBackticksFour: n => [tick.repeat(4) + tick.repeat(3).concat('a').repeat(n)],
+    alternatingTildes: n => ['~~~a'.repeat(n)],
+    prefixTildeBypass: n => ['~~~\\n' + '~~~a'.repeat(n)],
+    prefixBacktickBypass: n => [tick.repeat(3) + '\\n' + tick.repeat(3) + tick.repeat(3).concat('a').repeat(n)],
   };
   const build = builders[name];
   function minMs(n) {
@@ -76,6 +85,15 @@ const scalingCases = [
   ['alternatingUnderscores', 5000],
   ['descendingAsterisks', 15000],
   ['descendingUnderscores', 15000],
+  ['descendingBackticks', 15000],
+  ['emailBackticks', 15000],
+  ['emailTildes', 15000],
+  ['alternatingBackticks', 5000],
+  ['alternatingBackticksFence', 5000],
+  ['alternatingBackticksFour', 5000],
+  ['alternatingTildes', 5000],
+  ['prefixTildeBypass', 5000],
+  ['prefixBacktickBypass', 5000],
 ];
 
 for (const [name, smallN] of scalingCases) {
