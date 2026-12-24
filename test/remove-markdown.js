@@ -15,6 +15,27 @@ describe('remove Markdown', function () {
       expect(removeMd(string)).to.equal(expected);
     });
 
+    it('should keep tildes that do not delimit strikethrough', function () {
+      const unchanged = [
+        'It takes ~5 to ~10 minutes.',
+        'Edit ~/.bashrc and ~/.profile.',
+        'See /~ann/ and /~bob/.',
+        'a ~ b ~ c',
+        'One ~line\nand another~ line',
+      ];
+      for (const string of unchanged) {
+        expect(removeMd(string)).to.equal(string);
+        expect(removeMd(string, { gfm: false })).to.equal(string);
+      }
+      expect(removeMd('Copy `~/a` to `~/b`.')).to.equal('Copy ~/a to ~/b.');
+    });
+
+    it('should strip single tilde strikethrough', function () {
+      expect(removeMd('~one~, ~two words~ and "~three~"')).to.equal('one, two words and "three"');
+      expect(removeMd('~5 minutes, ~not 10~')).to.equal('~5 minutes, not 10');
+      expect(removeMd('~~one ~two~ three~~', { gfm: false })).to.equal('one two three');
+    });
+
     it('should leave non-matching markdown markdown', function () {
       const string = '*Javascript* developers* are the _best_.';
       const expected = 'Javascript developers* are the best.';

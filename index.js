@@ -586,6 +586,41 @@ function stripInlineLinks(text, options) {
   );
 }
 
+const punctuation = /[\p{P}\p{S}]/u;
+
+// Remove single tildes that delimit strikethrough: an opening tilde comes before
+// text and a closing one after it, on the same line. Others are plain text, as in
+// "~5 to ~6" and "~/.bashrc".
+function stripTildes(text) {
+  let start = text.indexOf('~');
+  if (start === -1) return text;
+  const removed = [];
+  let openers = [];
+  let end = start;
+  while (start !== -1) {
+    if (/[\r\n\u2028\u2029]/.test(text.slice(end, start))) openers = [];
+    end = start + 1;
+    while (text[end] === '~') end++;
+    const before = text[start - 1] || ' ';
+    const after = text[end] || ' ';
+    const spaceBefore = /\s/.test(before);
+    const spaceAfter = /\s/.test(after);
+    const opens = !spaceAfter && (!punctuation.test(after) || spaceBefore || punctuation.test(before));
+    const closes = !spaceBefore && (!punctuation.test(before) || spaceAfter || punctuation.test(after));
+    let at = start;
+    if (closes) while (at < end && openers.length) removed.push(openers.pop(), at++);
+    if (opens) while (at < end) openers.push(at++);
+    start = text.indexOf('~', end);
+  }
+  let out = '';
+  let copied = 0;
+  for (const index of removed.sort((a, b) => a - b)) {
+    out += text.slice(copied, index);
+    copied = index + 1;
+  }
+  return out + text.slice(copied);
+}
+
 function stripEmphasis(text) {
   return stripDelimitedRuns(stripDelimitedRuns(text, '*', 1, false), '_', 1, true);
 }
@@ -739,13 +774,13 @@ module.exports = function(md, options) {
     output = stripEmphasis(output);
     output = stripDelimitedRuns(output, '`', 3, false)
       // Remove inline code
-      .replace(/`(.+?)`/g, '$1')
+      .replace(/`(.+?)`/g, '$1');
       // // Replace two or more newlines with exactly two? Not entirely sure this belongs here...
       // .replace(/\n{2,}/g, '\n\n')
       // // Remove newlines in a paragraph
       // .replace(/(\S+)\n\s*(\S+)/g, '$1 $2')
-      // Replace strike through
-      .replace(/~(.*?)~/g, '$1');
+    // Replace strike through
+    output = stripTildes(output);
     if (urls) {
       output = output.replace(/\uE000(?:\uE000|(\d+)\uE001)/g, (_, index) => index === undefined ? '\uE000' : urls[index]);
     }
