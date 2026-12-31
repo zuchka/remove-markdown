@@ -77,6 +77,9 @@ import 'a'`, expected: '' },
         'import $Component from "pkg";',
         'import  Default from "pkg";',
         'import Default, * as components from "pkg";',
+        'import 圖表 from "charts";',
+        'import { café as Cafe\u0301 } from "menu";',
+        'import * as μαθηματικά from "math";',
         String.raw`import Component from 'path/with\'quote';`,
       ];
 
@@ -114,6 +117,7 @@ import 'a'`, expected: '' },
         ['a horizontal rule', '---\nimport A from "a";\n\nText', 'import A from "a";\n\nText'],
         ['a heading', '# Heading\n\nimport A from "a";\n\nText', 'Heading\n\nimport A from "a";\n\nText'],
         ['a code fence', '```js\nimport A from "a";\n```', 'import A from "a";'],
+        ['a non-identifier', 'import 📊 from "charts";\nimport B from "b";', 'import 📊 from "charts";\nimport B from "b";'],
         ['a trailing comment', 'import A from "a"; // comment\n\nText', 'import A from "a"; // comment\n\nText'],
         ['an unsupported import', 'import A from "a" with { type: "json" };\nimport B from "b";', 'import A from "a" with { type: "json" };\nimport B from "b";'],
       ];
