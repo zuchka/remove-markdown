@@ -619,7 +619,7 @@ module.exports = function(md, options) {
   if (options.stripMdxImports) {
     // Inspect the original structure before list markers, rules or fences are removed.
     // This intentionally supports only a leading block of imports, not all MDX ESM.
-    const identifier = '[A-Za-z_$][\\w$]*';
+    const identifier = String.raw`[$_\p{ID_Start}][$\p{ID_Continue}\u200C\u200D]*`;
     const specifier = `${identifier}(?:\\s+as\\s+${identifier})?\\s*`;
     const namedImports = `\\{\\s*(?:${specifier}(?:,\\s*${specifier})*(?:,\\s*)?)?\\}`;
     const namespaceImport = `\\*\\s+as\\s+${identifier}`;
@@ -628,7 +628,8 @@ module.exports = function(md, options) {
     const blankLines = '(?:[\\t ]*\\r?\\n)*';
     const importRegex = new RegExp(
       `^${blankLines}import[\\t ]+(?:${bindings}\\s+from\\s+)?${modulePath}` +
-      `[\\t ]*(?:;[\\t ]*)?(?:\\r?\\n|$)${blankLines}`
+      `[\\t ]*(?:;[\\t ]*)?(?:\\r?\\n|$)${blankLines}`,
+      'u'
     );
 
     let match;
