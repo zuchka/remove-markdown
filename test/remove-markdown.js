@@ -566,6 +566,12 @@ import 'a'`, expected: '' },
       )
     })
 
+    it('keeps self-closing tags in htmlTagsToSkip with or without a space', () => {
+      const markdown = 'a<br/>b<br />c<brake/><hr/>';
+      expect(removeMd(markdown, { htmlTagsToSkip: ['br'] })).to.equal('a<br/>b<br />c');
+      expect(removeMd(markdown)).to.equal('abc');
+    });
+
     it('should not skip HTML tags whose name merely starts with a skipped tag name', () => {
       const markdown = '<codes>const x = 1</codes>'
       const result = removeMd(markdown, {htmlTagsToSkip: ['code']})

@@ -543,7 +543,7 @@ function htmlRegex(options) {
   if (options.htmlTagsToSkip && options.htmlTagsToSkip.length > 0) {
     // Create a regex that matches tags not in htmlTagsToSkip (evaluated on slice ending at last `>`).
     const tags = options.htmlTagsToSkip.join('|');
-    regex = new RegExp(`<(?!\\/?(${tags})(?=>|\\s))[^>]*>`, 'g');
+    regex = new RegExp(`<(?!\\/?(${tags})(?=/?>|\\s))[^>]*>`, 'g');
   }
   return regex;
 }
